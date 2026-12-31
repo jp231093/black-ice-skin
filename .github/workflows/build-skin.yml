@@ -1,0 +1,201 @@
+name: Build Poweramp skin
+on:
+  workflow_dispatch:
+  push:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: maxmpz/powerampapi
+          ref: 174803cb225193ad9d50ae260e02bfeff187b2d5
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: pip install --break-system-packages numpy pillow
+      - name: Create the skin
+        run: |
+          M=poweramp_skin_sample/src/main
+          mkdir -p $M/res/drawable-nodpi
+          python3 - <<'PY'
+          import numpy as np
+          from PIL import Image, ImageFilter
+          W, H = 1080, 2400
+          rng = np.random.default_rng(7)
+
+          def noise(cell):
+              a = rng.random((H // cell + 2, W // cell + 2)) * 255
+              im = Image.fromarray(a.astype(np.uint8))
+              im = im.resize((im.width * cell, im.height * cell), Image.BICUBIC)
+              return np.asarray(im.crop((0, 0, W, H)), np.float32) / 255
+
+          # cloudy depth inside the ice
+          cloud = sum(noise(c) * w for c, w in ((400, .45), (160, .25), (64, .17), (24, .09), (8, .04)))
+          cloud = np.clip((cloud - .35) * 2.2, 0, 1)
+
+          # fracture lines: edges between warped Voronoi cells
+          y, x = np.mgrid[0:H, 0:W].astype(np.float32)
+          x += (noise(90) - .5) * 90 + (noise(18) - .5) * 14
+          y += (noise(90) - .5) * 90 + (noise(18) - .5) * 14
+          d1 = np.full((H, W), 1e9, np.float32)
+          d2 = d1.copy()
+          for px, py in rng.random((28, 2)) * (W, H):
+              d = np.hypot(x - px, y - py).astype(np.float32)
+              d2 = np.minimum(d2, np.maximum(d, d1))
+              d1 = np.minimum(d1, d)
+          edge = d2 - d1
+          crack = np.exp(-(edge / 1.6) ** 2) * np.clip(noise(200) * 2 - .5, 0, 1)
+          glow = np.exp(-(edge / 22) ** 2) * noise(130)
+
+          grain = rng.random((H, W))
+          frost = (grain > .985) * np.clip(noise(120) * 2 - .7, 0, 1)
+
+          v = 9 + cloud * 62 + crack * 110 + glow * 26 + frost * 120 + (grain - .5) * 14
+          v = np.clip(v, 0, 255)
+          rgb = np.dstack([v * .90, v * .97, np.clip(v * 1.07, 0, 255)]).astype(np.uint8)
+          Image.fromarray(rgb).filter(ImageFilter.GaussianBlur(.6)).save("poweramp_skin_sample/src/main/res/drawable-nodpi/black_ice.jpg", quality=90)
+          PY
+          cat > $M/res/drawable-nodpi/ice_0.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+              android:src="@drawable/black_ice" android:gravity="fill" android:alpha="0.0" />
+          XML
+          cat > $M/res/drawable-nodpi/ice_20.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+              android:src="@drawable/black_ice" android:gravity="fill" android:alpha="0.2" />
+          XML
+          cat > $M/res/drawable-nodpi/ice_40.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+              android:src="@drawable/black_ice" android:gravity="fill" android:alpha="0.4" />
+          XML
+          cat > $M/res/drawable-nodpi/ice_60.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+              android:src="@drawable/black_ice" android:gravity="fill" android:alpha="0.6" />
+          XML
+          cat > $M/res/drawable-nodpi/ice_80.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+              android:src="@drawable/black_ice" android:gravity="fill" android:alpha="0.8" />
+          XML
+          cat > $M/res/drawable-nodpi/ice_100.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+              android:src="@drawable/black_ice" android:gravity="fill" android:alpha="1.0" />
+          XML
+          cat > $M/res/values/amoled_skin.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+            <style name="AmoledSkin" parent="com.maxmpz.audioplayer:style/ActivityTheme_Black">
+              <item name="com.maxmpz.audioplayer:colorBgPrimary">#000000</item>
+              <item name="com.maxmpz.audioplayer:colorBgInverse">#000000</item>
+              <item name="com.maxmpz.audioplayer:colorAABgColor">#000000</item>
+              <item name="com.maxmpz.audioplayer:colorPrimary">#FFFFFF</item>
+              <item name="com.maxmpz.audioplayer:colorAccent">#FFFFFF</item>
+              <item name="com.maxmpz.audioplayer:colorControlActivated">#FFFFFF</item>
+              <item name="com.maxmpz.audioplayer:colorSeekbarThumb">#FFFFFF</item>
+              <item name="com.maxmpz.audioplayer:colorFastScrollerPressed">#FFFFFF</item>
+              <item name="com.maxmpz.audioplayer:TopListWidget">@style/Ice40</item>
+            </style>
+            <style name="Accent0">
+              <item name="com.maxmpz.audioplayer:colorPrimary">#FFFFFF</item>
+              <item name="com.maxmpz.audioplayer:colorAccent">#FFFFFF</item>
+              <item name="com.maxmpz.audioplayer:colorControlActivated">#FFFFFF</item>
+              <item name="com.maxmpz.audioplayer:colorSeekbarThumb">#FFFFFF</item>
+              <item name="com.maxmpz.audioplayer:colorFastScrollerPressed">#FFFFFF</item>
+            </style>
+            <style name="Accent1">
+              <item name="com.maxmpz.audioplayer:colorPrimary">#9FD8F5</item>
+              <item name="com.maxmpz.audioplayer:colorAccent">#9FD8F5</item>
+              <item name="com.maxmpz.audioplayer:colorControlActivated">#9FD8F5</item>
+              <item name="com.maxmpz.audioplayer:colorSeekbarThumb">#9FD8F5</item>
+              <item name="com.maxmpz.audioplayer:colorFastScrollerPressed">#9FD8F5</item>
+            </style>
+            <style name="Ice0" parent="com.maxmpz.audioplayer:TopListWidget">
+              <item name="android:background">@drawable/ice_0</item>
+            </style>
+            <style name="IceOption0">
+              <item name="com.maxmpz.audioplayer:TopListWidget">@style/Ice0</item>
+            </style>
+            <style name="Ice20" parent="com.maxmpz.audioplayer:TopListWidget">
+              <item name="android:background">@drawable/ice_20</item>
+            </style>
+            <style name="IceOption20">
+              <item name="com.maxmpz.audioplayer:TopListWidget">@style/Ice20</item>
+            </style>
+            <style name="Ice40" parent="com.maxmpz.audioplayer:TopListWidget">
+              <item name="android:background">@drawable/ice_40</item>
+            </style>
+            <style name="IceOption40">
+              <item name="com.maxmpz.audioplayer:TopListWidget">@style/Ice40</item>
+            </style>
+            <style name="Ice60" parent="com.maxmpz.audioplayer:TopListWidget">
+              <item name="android:background">@drawable/ice_60</item>
+            </style>
+            <style name="IceOption60">
+              <item name="com.maxmpz.audioplayer:TopListWidget">@style/Ice60</item>
+            </style>
+            <style name="Ice80" parent="com.maxmpz.audioplayer:TopListWidget">
+              <item name="android:background">@drawable/ice_80</item>
+            </style>
+            <style name="IceOption80">
+              <item name="com.maxmpz.audioplayer:TopListWidget">@style/Ice80</item>
+            </style>
+            <style name="Ice100" parent="com.maxmpz.audioplayer:TopListWidget">
+              <item name="android:background">@drawable/ice_100</item>
+            </style>
+            <style name="IceOption100">
+              <item name="com.maxmpz.audioplayer:TopListWidget">@style/Ice100</item>
+            </style>
+          </resources>
+          XML
+          cat > $M/res/xml/skins.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <skins targetBuild="1003">
+            <skin name="@string/app_name" author="@string/app_name" description="@string/app_name"
+                  style="@style/AmoledSkin" allowNewPadding="true">
+              <radio key="iceLevel" name="Ice visibility" defaultValue="@style/IceOption40">
+                <option name="Off" overlapStyle="@style/IceOption0" />
+                <option name="20%" overlapStyle="@style/IceOption20" />
+                <option name="40%" overlapStyle="@style/IceOption40" />
+                <option name="60%" overlapStyle="@style/IceOption60" />
+                <option name="80%" overlapStyle="@style/IceOption80" />
+                <option name="100%" overlapStyle="@style/IceOption100" />
+              </radio>
+              <radio key="highlight" name="Highlight colour" defaultValue="@style/Accent0">
+                <option name="White" overlapStyle="@style/Accent0" />
+                <option name="Ice Blue" overlapStyle="@style/Accent1" />
+              </radio>
+            </skin>
+          </skins>
+          XML
+          cat > $M/res/layout/activity_skin_info.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:gravity="center"
+              android:orientation="vertical"
+              android:padding="24dp">
+              <Button android:layout_width="match_parent" android:layout_height="wrap_content"
+                  android:text="Apply skin" android:onClick="startWithSampleSkin" />
+              <Button android:layout_width="match_parent" android:layout_height="wrap_content"
+                  android:text="Skin settings" android:onClick="openPowerampThemeSettings" />
+              <Button android:id="@+id/reverify_button" android:visibility="gone"
+                  android:layout_width="wrap_content" android:layout_height="wrap_content" />
+          </LinearLayout>
+          XML
+
+          sed -i -E 's/R\.style\.SampleSkin(AAA)?\b/R.style.AmoledSkin/g' $M/java/com/poweramp/v3/sampleskin/SkinInfoActivity.kt
+          sed -i -E 's#(<string name="app_name"[^>]*>)[^<]*#\1Black Ice#' $M/res/values/strings.xml
+          sed -i 's/versionCode 1$/applicationId "com.myskin.poweramp.v3.skins.amoled"\n        versionCode 1/' poweramp_skin_sample/build.gradle
+      - name: Build APK
+        run: ./gradlew :poweramp_skin_sample:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: black-ice-skin-apk
+          path: poweramp_skin_sample/build/outputs/apk/debug/*.apk
